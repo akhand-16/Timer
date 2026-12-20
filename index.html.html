@@ -1,0 +1,1585 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>Tasks — Minimal Keyboard To-Do</title>
+  <!-- Tailwind CSS -->
+  <script src="https://cdn.tailwindcss.com"></script>
+  <!-- Inter Font -->
+  <link rel="preconnect" href="https://fonts.googleapis.com" />
+  <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
+  <link href="https://fonts.googleapis.com/css2?family=Inter:wght@300;400;500;600&display=swap" rel="stylesheet" />
+
+  <style>
+    /* ==========================================================================
+       CSS VARIABLES & THEME TOKENS
+       ========================================================================== */
+    :root {
+      --font-sans: 'Inter', -apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, sans-serif;
+
+      /* Dynamic theme tokens (populated by JS based on active theme + overrides) */
+      --bg-base: #eef2f7;
+      --bg-gradient: radial-gradient(circle at 15% 15%, rgba(167, 199, 255, 0.55), transparent 45%),
+                     radial-gradient(circle at 85% 20%, rgba(216, 180, 254, 0.45), transparent 45%),
+                     radial-gradient(circle at 50% 90%, rgba(186, 230, 253, 0.55), transparent 50%);
+      --surface-bg: rgba(255, 255, 255, 0.78);
+      --surface-border: rgba(255, 255, 255, 0.85);
+      --surface-shadow: 0 24px 60px -12px rgba(15, 23, 42, 0.10), 0 4px 16px -4px rgba(15, 23, 42, 0.05), inset 0 1px 0 rgba(255, 255, 255, 0.9);
+      --surface-blur: 24px;
+      --card-radius: 26px;
+
+      --text-primary: #0f172a;
+      --text-secondary: #64748b;
+      --text-muted: #94a3b8;
+      --accent: #007aff;
+      --accent-fg: #ffffff;
+
+      --divider: rgba(15, 23, 42, 0.08);
+      --indent-guide: rgba(15, 23, 42, 0.12);
+      --checkbox-border: rgba(15, 23, 42, 0.25);
+      --hover-bg: rgba(15, 23, 42, 0.035);
+      --dot-color: rgba(15, 23, 42, 0.35);
+      --dot-hover: rgba(15, 23, 42, 0.85);
+
+      --popover-bg: rgba(255, 255, 255, 0.88);
+      --popover-border: rgba(255, 255, 255, 0.9);
+      --popover-shadow: 0 20px 45px -10px rgba(15, 23, 42, 0.15), 0 0 0 1px rgba(15, 23, 42, 0.05);
+    }
+
+    * {
+      box-sizing: border-box;
+      -webkit-tap-highlight-color: transparent;
+    }
+
+    html, body {
+      margin: 0;
+      padding: 0;
+      height: 100vh;
+      width: 100vw;
+      font-family: var(--font-sans);
+      background-color: var(--bg-base);
+      color: var(--text-primary);
+      transition: background-color 0.35s ease, color 0.35s ease;
+      overflow: hidden;
+    }
+
+    /* Dead-center viewport container */
+    #app-viewport {
+      position: relative;
+      z-index: 10;
+      height: 100vh;
+      width: 100vw;
+      overflow: hidden;
+      display: flex;
+      align-items: center;
+      justify-content: center;
+      padding: 24px;
+    }
+
+    /* Ambient backdrop layer (hidden in solid themes) */
+    #ambient-bg {
+      position: fixed;
+      inset: 0;
+      z-index: 0;
+      background-image: var(--bg-gradient);
+      pointer-events: none;
+      transition: opacity 0.4s ease;
+    }
+
+    /* Main Glass / Solid Card */
+    .task-card {
+      width: min(720px, 90vw);
+      height: min(620px, 74vh);
+      display: flex;
+      flex-direction: column;
+      background: var(--surface-bg);
+      backdrop-filter: blur(var(--surface-blur)) saturate(160%);
+      -webkit-backdrop-filter: blur(var(--surface-blur)) saturate(160%);
+      border: 1px solid var(--surface-border);
+      box-shadow: var(--surface-shadow);
+      border-radius: var(--card-radius);
+      transition: background 0.35s ease, border-color 0.35s ease, box-shadow 0.35s ease, border-radius 0.35s ease;
+    }
+
+    /* Internal scrollable task area */
+    .task-scroll-area {
+      flex: 1;
+      min-height: 0;
+      overflow-y: auto;
+      overscroll-behavior: contain;
+      padding-right: 4px;
+      margin-right: -4px;
+      scrollbar-width: thin;
+      scrollbar-color: var(--divider) transparent;
+    }
+    .task-scroll-area::-webkit-scrollbar {
+      width: 5px;
+    }
+    .task-scroll-area::-webkit-scrollbar-track {
+      background: transparent;
+    }
+    .task-scroll-area::-webkit-scrollbar-thumb {
+      background: var(--divider);
+      border-radius: 999px;
+      transition: background-color 0.2s ease;
+    }
+    .task-scroll-area:hover::-webkit-scrollbar-thumb {
+      background: var(--indent-guide);
+    }
+
+    /* Popover / Panel surfaces */
+    .glass-popover {
+      background: var(--popover-bg);
+      backdrop-filter: blur(28px) saturate(180%);
+      -webkit-backdrop-filter: blur(28px) saturate(180%);
+      border: 1px solid var(--popover-border);
+      box-shadow: var(--popover-shadow);
+      color: var(--text-primary);
+    }
+
+    /* Solid B&W overrides: zero blur, sharp monochrome feel */
+    body.theme-solid-bw #ambient-bg {
+      opacity: 0;
+    }
+    body.theme-solid-bw .task-card,
+    body.theme-solid-bw .glass-popover {
+      backdrop-filter: none !important;
+      -webkit-backdrop-filter: none !important;
+    }
+
+    /* Minimal top-left dot button */
+    #dot-trigger {
+      position: fixed;
+      top: 24px;
+      left: 24px;
+      z-index: 60;
+      width: 28px;
+      height: 28px;
+      display: flex;
+      align-items: center;
+      justify-content: center;
+      cursor: pointer;
+      border: none;
+      background: transparent;
+      padding: 0;
+      border-radius: 9999px;
+      outline: none;
+    }
+    #dot-trigger .dot-core {
+      width: 10px;
+      height: 10px;
+      border-radius: 9999px;
+      background-color: var(--dot-color);
+      transition: transform 0.22s cubic-bezier(0.22, 1, 0.36, 1), background-color 0.22s ease, box-shadow 0.22s ease;
+    }
+    #dot-trigger:hover .dot-core,
+    #dot-trigger.active .dot-core {
+      transform: scale(1.35);
+      background-color: var(--dot-hover);
+      box-shadow: 0 0 0 4px var(--hover-bg);
+    }
+
+    /* Custom Minimal Checkbox */
+    .task-checkbox {
+      width: 19px;
+      height: 19px;
+      min-width: 19px;
+      border-radius: 6px;
+      border: 1.5px solid var(--checkbox-border);
+      background: transparent;
+      display: inline-flex;
+      align-items: center;
+      justify-content: center;
+      cursor: pointer;
+      transition: all 0.18s cubic-bezier(0.22, 1, 0.36, 1);
+      margin-top: 3px;
+      padding: 0;
+    }
+    .task-checkbox:hover {
+      border-color: var(--accent);
+    }
+    .task-checkbox.checked {
+      background-color: var(--accent);
+      border-color: var(--accent);
+    }
+    .task-checkbox svg {
+      width: 12px;
+      height: 12px;
+      stroke: var(--accent-fg);
+      stroke-width: 2.6;
+      fill: none;
+      stroke-linecap: round;
+      stroke-linejoin: round;
+      opacity: 0;
+      transform: scale(0.6);
+      transition: opacity 0.15s ease, transform 0.18s cubic-bezier(0.22, 1, 0.36, 1);
+    }
+    .task-checkbox.checked svg {
+      opacity: 1;
+      transform: scale(1);
+    }
+
+    /* Task Row & Seamless Auto-wrapping Textarea */
+    .task-row {
+      position: relative;
+      display: flex;
+      align-items: flex-start;
+      gap: 12px;
+      padding: 8px 10px;
+      border-radius: 12px;
+      transition: background-color 0.15s ease, opacity 0.25s ease, padding-left 0.18s cubic-bezier(0.22, 1, 0.36, 1);
+    }
+    .task-row:hover {
+      background-color: var(--hover-bg);
+    }
+    .task-row.completed .task-input {
+      text-decoration: line-through;
+      color: var(--text-muted);
+      opacity: 0.72;
+    }
+
+    /* Focus Mode: gently dim non-focused tasks when a task is focused */
+    .task-list.focus-mode.has-focus .task-row:not(.is-focused):not(:hover) {
+      opacity: 0.32;
+    }
+
+    /* Vertical indent guide lines */
+    .indent-guide {
+      position: absolute;
+      top: 4px;
+      bottom: 4px;
+      width: 1px;
+      background-color: var(--indent-guide);
+      pointer-events: none;
+      transition: background-color 0.2s ease;
+    }
+
+    /* Seamless inline textarea */
+    .task-input {
+      flex: 1;
+      width: 100%;
+      background: transparent;
+      border: none;
+      outline: none;
+      resize: none;
+      overflow: hidden;
+      font-family: inherit;
+      font-size: 15.5px;
+      line-height: 1.55;
+      color: var(--text-primary);
+      padding: 0;
+      margin: 0;
+      min-height: 24px;
+      word-break: break-word;
+      transition: color 0.2s ease, opacity 0.2s ease;
+    }
+    .task-input::placeholder {
+      color: var(--text-muted);
+      opacity: 0.65;
+    }
+
+    /* Hover-only delete button */
+    .delete-btn {
+      opacity: 0;
+      pointer-events: none;
+      width: 24px;
+      height: 24px;
+      min-width: 24px;
+      border-radius: 6px;
+      border: none;
+      background: transparent;
+      color: var(--text-muted);
+      display: inline-flex;
+      align-items: center;
+      justify-content: center;
+      cursor: pointer;
+      transition: opacity 0.15s ease, color 0.15s ease, background-color 0.15s ease;
+      margin-top: 1px;
+    }
+    .task-row:hover .delete-btn,
+    .task-row.is-focused .delete-btn {
+      opacity: 0.65;
+      pointer-events: auto;
+    }
+    .delete-btn:hover {
+      opacity: 1 !important;
+      color: var(--text-primary);
+      background-color: var(--hover-bg);
+    }
+
+    /* Title input */
+    #list-title {
+      background: transparent;
+      border: none;
+      outline: none;
+      font-size: 26px;
+      font-weight: 600;
+      letter-spacing: -0.025em;
+      color: var(--text-primary);
+      width: 100%;
+      padding: 0;
+    }
+    #list-title::placeholder {
+      color: var(--text-muted);
+    }
+
+    /* Subtle progress bar */
+    .progress-track {
+      height: 2px;
+      width: 100%;
+      background-color: var(--divider);
+      border-radius: 999px;
+      overflow: hidden;
+    }
+    .progress-fill {
+      height: 100%;
+      background-color: var(--accent);
+      border-radius: 999px;
+      transition: width 0.35s cubic-bezier(0.22, 1, 0.36, 1), background-color 0.3s ease;
+    }
+
+    /* Custom range slider */
+    input[type="range"].minimal-slider {
+      -webkit-appearance: none;
+      appearance: none;
+      width: 100%;
+      height: 4px;
+      border-radius: 999px;
+      background: var(--divider);
+      outline: none;
+    }
+    input[type="range"].minimal-slider::-webkit-slider-thumb {
+      -webkit-appearance: none;
+      appearance: none;
+      width: 16px;
+      height: 16px;
+      border-radius: 50%;
+      background: var(--accent);
+      cursor: pointer;
+      border: 2px solid var(--surface-bg);
+      box-shadow: 0 1px 4px rgba(0, 0, 0, 0.25);
+    }
+
+    /* Color swatch button */
+    .swatch-btn {
+      width: 24px;
+      height: 24px;
+      border-radius: 9999px;
+      border: 1.5px solid rgba(128, 128, 128, 0.25);
+      cursor: pointer;
+      transition: transform 0.15s ease, box-shadow 0.15s ease;
+      padding: 0;
+    }
+    .swatch-btn:hover {
+      transform: scale(1.16);
+    }
+    .swatch-btn.active {
+      box-shadow: 0 0 0 2px var(--surface-bg), 0 0 0 4px var(--accent);
+      transform: scale(1.1);
+    }
+
+    /* Toggle Switch */
+    .toggle-switch {
+      width: 38px;
+      height: 22px;
+      border-radius: 999px;
+      background-color: var(--divider);
+      position: relative;
+      cursor: pointer;
+      transition: background-color 0.2s ease;
+      border: 1px solid var(--divider);
+      padding: 0;
+    }
+    .toggle-switch.on {
+      background-color: var(--accent);
+      border-color: var(--accent);
+    }
+    .toggle-switch .knob {
+      position: absolute;
+      top: 2px;
+      left: 2px;
+      width: 16px;
+      height: 16px;
+      border-radius: 999px;
+      background-color: #ffffff;
+      box-shadow: 0 1px 3px rgba(0, 0, 0, 0.25);
+      transition: transform 0.2s cubic-bezier(0.22, 1, 0.36, 1);
+    }
+    .toggle-switch.on .knob {
+      transform: translateX(16px);
+    }
+
+    /* Animations */
+    @keyframes fadeSlideIn {
+      from {
+        opacity: 0;
+        transform: translateY(-6px) scale(0.98);
+      }
+      to {
+        opacity: 1;
+        transform: translateY(0) scale(1);
+      }
+    }
+    .animate-popover {
+      animation: fadeSlideIn 0.18s cubic-bezier(0.22, 1, 0.36, 1) forwards;
+    }
+
+    /* Toast notification */
+    #toast {
+      position: fixed;
+      bottom: 28px;
+      left: 50%;
+      transform: translateX(-50%) translateY(16px);
+      opacity: 0;
+      pointer-events: none;
+      z-index: 100;
+      padding: 8px 16px;
+      border-radius: 999px;
+      font-size: 13px;
+      font-weight: 500;
+      transition: opacity 0.22s ease, transform 0.22s cubic-bezier(0.22, 1, 0.36, 1);
+    }
+    #toast.show {
+      opacity: 1;
+      transform: translateX(-50%) translateY(0);
+    }
+
+    /* Hide scrollbar inside panels cleanly */
+    .custom-scroll::-webkit-scrollbar {
+      width: 5px;
+    }
+    .custom-scroll::-webkit-scrollbar-track {
+      background: transparent;
+    }
+    .custom-scroll::-webkit-scrollbar-thumb {
+      background: var(--divider);
+      border-radius: 999px;
+    }
+  </style>
+</head>
+<body>
+  <!-- Ambient gradient layer for glass themes -->
+  <div id="ambient-bg" aria-hidden="true"></div>
+
+  <!-- Minimal Top-Left Dot Trigger -->
+  <button id="dot-trigger" aria-label="Open menu" title="Menu">
+    <span class="dot-core"></span>
+  </button>
+
+  <!-- Minimal Navigation Menu Popover -->
+  <div id="dot-menu" class="glass-popover fixed top-14 left-5 z-50 w-56 rounded-2xl p-2 hidden animate-popover" role="menu">
+    <div class="flex flex-col gap-0.5 text-sm">
+      <button data-menu-action="tasks" class="menu-item w-full text-left px-3 py-2 rounded-xl flex items-center justify-between transition-colors hover:bg-[var(--hover-bg)]">
+        <span class="font-medium">Tasks</span>
+        <span class="text-xs opacity-45">Esc</span>
+      </button>
+      <button data-menu-action="customize" class="menu-item w-full text-left px-3 py-2 rounded-xl flex items-center justify-between transition-colors hover:bg-[var(--hover-bg)]">
+        <span class="font-medium">Customization</span>
+        <span class="w-2.5 h-2.5 rounded-full" style="background: var(--accent);"></span>
+      </button>
+      <button data-menu-action="shortcuts" class="menu-item w-full text-left px-3 py-2 rounded-xl flex items-center justify-between transition-colors hover:bg-[var(--hover-bg)]">
+        <span class="font-medium">Shortcuts</span>
+        <span class="text-xs opacity-45">⌘/</span>
+      </button>
+
+      <div class="my-1.5 border-t" style="border-color: var(--divider);"></div>
+      <div class="px-3 py-1 text-[11px] uppercase tracking-wider font-medium opacity-45">Quick Actions</div>
+
+      <button data-menu-action="clear-completed" class="menu-item w-full text-left px-3 py-2 rounded-xl flex items-center justify-between transition-colors hover:bg-[var(--hover-bg)]">
+        <span>Clear Completed</span>
+      </button>
+      <button data-menu-action="copy-markdown" class="menu-item w-full text-left px-3 py-2 rounded-xl flex items-center justify-between transition-colors hover:bg-[var(--hover-bg)]">
+        <span>Copy as Markdown</span>
+      </button>
+    </div>
+  </div>
+
+  <!-- Customization Drawer / Panel -->
+  <aside id="customize-panel" class="glass-popover fixed top-14 left-5 z-50 w-[330px] max-w-[calc(100vw-40px)] max-h-[calc(100vh-80px)] overflow-y-auto custom-scroll rounded-2xl p-5 hidden animate-popover" aria-label="Customization">
+    <div class="flex items-center justify-between mb-4">
+      <h2 class="text-sm font-semibold tracking-tight">Customization</h2>
+      <button id="close-customize" class="text-xs px-2 py-1 rounded-lg opacity-60 hover:opacity-100 hover:bg-[var(--hover-bg)] transition">Done</button>
+    </div>
+
+    <!-- Theme Presets -->
+    <div class="mb-5">
+      <label class="block text-[11px] uppercase tracking-wider font-medium opacity-55 mb-2.5">Theme Preset</label>
+      <div class="grid grid-cols-2 gap-2" id="theme-presets">
+        <button data-theme="ios-glass" class="theme-preset-btn text-left p-2.5 rounded-xl border transition-all text-xs font-medium flex flex-col gap-1" style="border-color: var(--divider);">
+          <span class="flex items-center gap-1.5">
+            <span class="w-3 h-3 rounded-full bg-gradient-to-br from-blue-300 to-purple-300 border border-white/80"></span>
+            iOS Glass
+          </span>
+          <span class="text-[10px] opacity-55 font-normal">Frosted &amp; tactile</span>
+        </button>
+
+        <button data-theme="solid-bw" class="theme-preset-btn text-left p-2.5 rounded-xl border transition-all text-xs font-medium flex flex-col gap-1" style="border-color: var(--divider);">
+          <span class="flex items-center gap-1.5">
+            <span class="w-3 h-3 rounded-full bg-black border border-white/60"></span>
+            Solid B&amp;W
+          </span>
+          <span class="text-[10px] opacity-55 font-normal">Pure monochrome</span>
+        </button>
+
+        <button data-theme="dark-glass" class="theme-preset-btn text-left p-2.5 rounded-xl border transition-all text-xs font-medium flex flex-col gap-1" style="border-color: var(--divider);">
+          <span class="flex items-center gap-1.5">
+            <span class="w-3 h-3 rounded-full bg-gradient-to-br from-slate-700 to-indigo-900 border border-white/30"></span>
+            Dark Glass
+          </span>
+          <span class="text-[10px] opacity-55 font-normal">Smoked obsidian</span>
+        </button>
+
+        <button data-theme="warm-paper" class="theme-preset-btn text-left p-2.5 rounded-xl border transition-all text-xs font-medium flex flex-col gap-1" style="border-color: var(--divider);">
+          <span class="flex items-center gap-1.5">
+            <span class="w-3 h-3 rounded-full bg-[#f5f2eb] border border-stone-400/50"></span>
+            Warm Paper
+          </span>
+          <span class="text-[10px] opacity-55 font-normal">Soft alabaster</span>
+        </button>
+      </div>
+    </div>
+
+    <!-- Accent Color Palette -->
+    <div class="mb-5">
+      <div class="flex items-center justify-between mb-2">
+        <label class="text-[11px] uppercase tracking-wider font-medium opacity-55">Accent Color</label>
+        <div class="flex items-center gap-1.5">
+          <span id="accent-hex-label" class="text-[11px] font-mono opacity-60">#007AFF</span>
+          <input type="color" id="accent-picker" class="w-5 h-5 rounded cursor-pointer border-0 bg-transparent p-0" title="Custom accent color" />
+        </div>
+      </div>
+      <div id="accent-swatches" class="grid grid-cols-8 gap-2"></div>
+    </div>
+
+    <!-- Background / Tint Palette -->
+    <div class="mb-5">
+      <div class="flex items-center justify-between mb-2">
+        <label class="text-[11px] uppercase tracking-wider font-medium opacity-55">Background</label>
+        <div class="flex items-center gap-1.5">
+          <span id="bg-hex-label" class="text-[11px] font-mono opacity-60">#EEF2F7</span>
+          <input type="color" id="bg-picker" class="w-5 h-5 rounded cursor-pointer border-0 bg-transparent p-0" title="Custom background color" />
+        </div>
+      </div>
+      <div id="bg-swatches" class="grid grid-cols-8 gap-2"></div>
+    </div>
+
+    <!-- Surface / Glass Tint Picker -->
+    <div class="mb-5">
+      <div class="flex items-center justify-between mb-2">
+        <label class="text-[11px] uppercase tracking-wider font-medium opacity-55">Surface / Glass Tint</label>
+        <div class="flex items-center gap-1.5">
+          <span id="surface-hex-label" class="text-[11px] font-mono opacity-60">#FFFFFF</span>
+          <input type="color" id="surface-picker" class="w-5 h-5 rounded cursor-pointer border-0 bg-transparent p-0" title="Custom surface tint" />
+        </div>
+      </div>
+    </div>
+
+    <!-- Glass Frost / Opacity Slider -->
+    <div id="glass-frost-control" class="mb-5">
+      <div class="flex items-center justify-between mb-2">
+        <label class="text-[11px] uppercase tracking-wider font-medium opacity-55">Glass Frost</label>
+        <span id="frost-value-label" class="text-[11px] font-mono opacity-60">78%</span>
+      </div>
+      <input type="range" id="frost-slider" min="45" max="96" value="78" class="minimal-slider" />
+    </div>
+
+    <div class="my-4 border-t" style="border-color: var(--divider);"></div>
+
+    <!-- Experience Toggles -->
+    <div class="flex flex-col gap-3 mb-5">
+      <div class="flex items-center justify-between">
+        <div>
+          <div class="text-xs font-medium">Focus Mode</div>
+          <div class="text-[11px] opacity-55">Dims other tasks while typing</div>
+        </div>
+        <button id="toggle-focus-mode" class="toggle-switch" role="switch" aria-checked="false">
+          <span class="knob"></span>
+        </button>
+      </div>
+
+      <div class="flex items-center justify-between">
+        <div>
+          <div class="text-xs font-medium">Subtle Sounds</div>
+          <div class="text-[11px] opacity-55">Soft tactile click &amp; chime</div>
+        </div>
+        <button id="toggle-sounds" class="toggle-switch" role="switch" aria-checked="true">
+          <span class="knob"></span>
+        </button>
+      </div>
+    </div>
+
+    <!-- Reset Button -->
+    <button id="reset-theme-btn" class="w-full py-2 rounded-xl text-xs font-medium border transition-colors hover:bg-[var(--hover-bg)]" style="border-color: var(--divider);">
+      Reset to Theme Default
+    </button>
+  </aside>
+
+  <!-- Keyboard Shortcuts Panel -->
+  <aside id="shortcuts-panel" class="glass-popover fixed top-14 left-5 z-50 w-[300px] max-w-[calc(100vw-40px)] rounded-2xl p-5 hidden animate-popover" aria-label="Keyboard Shortcuts">
+    <div class="flex items-center justify-between mb-4">
+      <h2 class="text-sm font-semibold tracking-tight">Shortcuts</h2>
+      <button id="close-shortcuts" class="text-xs px-2 py-1 rounded-lg opacity-60 hover:opacity-100 hover:bg-[var(--hover-bg)] transition">Done</button>
+    </div>
+    <div class="flex flex-col gap-2.5 text-xs">
+      <div class="flex items-center justify-between">
+        <span class="opacity-75">New task below</span>
+        <kbd class="px-2 py-0.5 rounded-md font-mono text-[11px]" style="background: var(--hover-bg); border: 1px solid var(--divider);">Enter</kbd>
+      </div>
+      <div class="flex items-center justify-between">
+        <span class="opacity-75">Indent subtask</span>
+        <kbd class="px-2 py-0.5 rounded-md font-mono text-[11px]" style="background: var(--hover-bg); border: 1px solid var(--divider);">Tab</kbd>
+      </div>
+      <div class="flex items-center justify-between">
+        <span class="opacity-75">Outdent subtask</span>
+        <kbd class="px-2 py-0.5 rounded-md font-mono text-[11px]" style="background: var(--hover-bg); border: 1px solid var(--divider);">Shift + Tab</kbd>
+      </div>
+      <div class="flex items-center justify-between">
+        <span class="opacity-75">Delete empty / merge up</span>
+        <kbd class="px-2 py-0.5 rounded-md font-mono text-[11px]" style="background: var(--hover-bg); border: 1px solid var(--divider);">Backspace</kbd>
+      </div>
+      <div class="flex items-center justify-between">
+        <span class="opacity-75">Move between tasks</span>
+        <kbd class="px-2 py-0.5 rounded-md font-mono text-[11px]" style="background: var(--hover-bg); border: 1px solid var(--divider);">↑ / ↓</kbd>
+      </div>
+      <div class="flex items-center justify-between">
+        <span class="opacity-75">Toggle complete</span>
+        <kbd class="px-2 py-0.5 rounded-md font-mono text-[11px]" style="background: var(--hover-bg); border: 1px solid var(--divider);">Ctrl / ⌘ + Enter</kbd>
+      </div>
+    </div>
+  </aside>
+
+  <!-- Main Centered Workspace -->
+  <main id="app-viewport">
+    <section class="task-card px-6 sm:px-9 py-7 sm:py-8">
+      <!-- Editable List Header (fixed at top of card) -->
+      <header class="mb-5 flex-shrink-0">
+        <div class="flex items-baseline justify-between gap-4 mb-3">
+          <input id="list-title" type="text" value="Tasks" placeholder="Untitled" aria-label="List title" spellcheck="false" />
+          <span id="task-counter" class="text-xs font-medium whitespace-nowrap opacity-50 select-none">0 / 0</span>
+        </div>
+        <div class="progress-track">
+          <div id="progress-fill" class="progress-fill" style="width: 0%;"></div>
+        </div>
+      </header>
+
+      <!-- Scrollable Task List Area -->
+      <div id="task-scroll-area" class="task-scroll-area flex flex-col">
+        <div id="task-list" class="task-list flex flex-col gap-0.5" role="list"></div>
+
+        <!-- Subtle click area below list to focus last task or add a new one -->
+        <div id="bottom-click-zone" class="flex-1 min-h-[48px] w-full cursor-text" title="Click to add or focus task"></div>
+      </div>
+    </section>
+  </main>
+
+  <!-- Toast Notification -->
+  <div id="toast" class="glass-popover" role="status" aria-live="polite"></div>
+
+  <script>
+    (function () {
+      'use strict';
+
+      /* ========================================================================
+         CONSTANTS & THEME DEFINITIONS
+         ======================================================================== */
+      const STORAGE_KEY = 'minimal_glass_todo_v1';
+      const MAX_INDENT = 4;
+      const INDENT_STEP_PX = 26;
+
+      // Curated 16-color full-spectrum accent palette
+      const ACCENT_SWATCHES = [
+        '#007aff', '#5856d6', '#af52de', '#ff2d55',
+        '#ff3b30', '#ff9500', '#ffcc00', '#34c759',
+        '#00c7be', '#32ade6', '#0f172a', '#ffffff',
+        '#64748b', '#e11d48', '#059669', '#d97706'
+      ];
+
+      // Curated 16-color background palette
+      const BG_SWATCHES = [
+        '#eef2f7', '#f5f2eb', '#f8fafc', '#fdf2f8',
+        '#ecfdf5', '#eff6ff', '#f5f3ff', '#fff7ed',
+        '#000000', '#0b0d14', '#111827', '#18181b',
+        '#1c1917', '#0f172a', '#1e1b4b', '#064e3b'
+      ];
+
+      // Theme Presets
+      const THEMES = {
+        'ios-glass': {
+          name: 'iOS Glass',
+          isGlass: true,
+          isDark: false,
+          bgBase: '#eef2f7',
+          surfaceHex: '#ffffff',
+          frostOpacity: 78,
+          blurPx: 26,
+          accent: '#007aff',
+          cardRadius: '26px',
+          bgGradient: `radial-gradient(circle at 12% 14%, rgba(147, 197, 253, 0.55), transparent 46%),
+                       radial-gradient(circle at 86% 18%, rgba(216, 180, 254, 0.48), transparent 46%),
+                       radial-gradient(circle at 52% 92%, rgba(186, 230, 253, 0.58), transparent 52%)`
+        },
+        'solid-bw': {
+          name: 'Solid B&W',
+          isGlass: false,
+          isDark: true,
+          bgBase: '#000000',
+          surfaceHex: '#000000',
+          frostOpacity: 100,
+          blurPx: 0,
+          accent: '#ffffff',
+          cardRadius: '14px',
+          bgGradient: 'none'
+        },
+        'dark-glass': {
+          name: 'Dark Glass',
+          isGlass: true,
+          isDark: true,
+          bgBase: '#090b12',
+          surfaceHex: '#161b28',
+          frostOpacity: 72,
+          blurPx: 28,
+          accent: '#38bdf8',
+          cardRadius: '26px',
+          bgGradient: `radial-gradient(circle at 18% 16%, rgba(56, 189, 248, 0.22), transparent 45%),
+                       radial-gradient(circle at 84% 22%, rgba(129, 140, 248, 0.22), transparent 48%),
+                       radial-gradient(circle at 48% 92%, rgba(16, 185, 129, 0.14), transparent 50%)`
+        },
+        'warm-paper': {
+          name: 'Warm Paper',
+          isGlass: false,
+          isDark: false,
+          bgBase: '#f4f1ea',
+          surfaceHex: '#faf8f4',
+          frostOpacity: 100,
+          blurPx: 0,
+          accent: '#292524',
+          cardRadius: '20px',
+          bgGradient: 'none'
+        }
+      };
+
+      /* ========================================================================
+         APPLICATION STATE
+         ======================================================================== */
+      let state = {
+        title: 'Tasks',
+        tasks: [],
+        settings: {
+          theme: 'ios-glass',
+          accent: null,
+          bgBase: null,
+          surfaceHex: null,
+          frostOpacity: 78,
+          focusMode: false,
+          sounds: true
+        }
+      };
+
+      let activePanel = null; // null | 'menu' | 'customize' | 'shortcuts'
+      let focusedTaskId = null;
+
+      /* ========================================================================
+         DOM REFERENCES
+         ======================================================================== */
+      const taskListEl = document.getElementById('task-list');
+      const listTitleEl = document.getElementById('list-title');
+      const taskCounterEl = document.getElementById('task-counter');
+      const progressFillEl = document.getElementById('progress-fill');
+      const bottomClickZone = document.getElementById('bottom-click-zone');
+
+      const dotTrigger = document.getElementById('dot-trigger');
+      const dotMenu = document.getElementById('dot-menu');
+      const customizePanel = document.getElementById('customize-panel');
+      const shortcutsPanel = document.getElementById('shortcuts-panel');
+
+      const accentSwatchesEl = document.getElementById('accent-swatches');
+      const bgSwatchesEl = document.getElementById('bg-swatches');
+      const accentPicker = document.getElementById('accent-picker');
+      const bgPicker = document.getElementById('bg-picker');
+      const surfacePicker = document.getElementById('surface-picker');
+      const accentHexLabel = document.getElementById('accent-hex-label');
+      const bgHexLabel = document.getElementById('bg-hex-label');
+      const surfaceHexLabel = document.getElementById('surface-hex-label');
+
+      const frostControlEl = document.getElementById('glass-frost-control');
+      const frostSlider = document.getElementById('frost-slider');
+      const frostValueLabel = document.getElementById('frost-value-label');
+
+      const toggleFocusBtn = document.getElementById('toggle-focus-mode');
+      const toggleSoundsBtn = document.getElementById('toggle-sounds');
+      const resetThemeBtn = document.getElementById('reset-theme-btn');
+      const toastEl = document.getElementById('toast');
+
+      /* ========================================================================
+         SUBTLE WEB AUDIO SOUND SYNTHESIZER
+         ======================================================================== */
+      let audioCtx = null;
+      function playSound(type) {
+        if (!state.settings.sounds) return;
+        try {
+          if (!audioCtx) {
+            const AudioContext = window.AudioContext || window.webkitAudioContext;
+            if (!AudioContext) return;
+            audioCtx = new AudioContext();
+          }
+          if (audioCtx.state === 'suspended') {
+            audioCtx.resume();
+          }
+          const now = audioCtx.currentTime;
+          const osc = audioCtx.createOscillator();
+          const gain = audioCtx.createGain();
+          osc.connect(gain);
+          gain.connect(audioCtx.destination);
+
+          if (type === 'check') {
+            // Soft crystalline chime
+            osc.type = 'sine';
+            osc.frequency.setValueAtTime(520, now);
+            osc.frequency.exponentialRampToValueAtTime(780, now + 0.08);
+            gain.gain.setValueAtTime(0.06, now);
+            gain.gain.exponentialRampToValueAtTime(0.0001, now + 0.16);
+            osc.start(now);
+            osc.stop(now + 0.17);
+          } else if (type === 'uncheck') {
+            osc.type = 'sine';
+            osc.frequency.setValueAtTime(420, now);
+            osc.frequency.exponentialRampToValueAtTime(300, now + 0.07);
+            gain.gain.setValueAtTime(0.045, now);
+            gain.gain.exponentialRampToValueAtTime(0.0001, now + 0.12);
+            osc.start(now);
+            osc.stop(now + 0.13);
+          } else if (type === 'add') {
+            // Ultra-subtle tactile tick
+            osc.type = 'triangle';
+            osc.frequency.setValueAtTime(320, now);
+            osc.frequency.exponentialRampToValueAtTime(180, now + 0.03);
+            gain.gain.setValueAtTime(0.035, now);
+            gain.gain.exponentialRampToValueAtTime(0.0001, now + 0.045);
+            osc.start(now);
+            osc.stop(now + 0.05);
+          }
+        } catch (err) {
+          // Ignore audio errors gracefully
+        }
+      }
+
+      /* ========================================================================
+         UTILITY FUNCTIONS
+         ======================================================================== */
+      function generateId() {
+        return 't_' + Date.now().toString(36) + '_' + Math.random().toString(36).slice(2, 7);
+      }
+
+      function hexToRgb(hex) {
+        const clean = hex.replace('#', '');
+        const full = clean.length === 3
+          ? clean.split('').map(c => c + c).join('')
+          : clean;
+        const num = parseInt(full, 16);
+        return {
+          r: (num >> 16) & 255,
+          g: (num >> 8) & 255,
+          b: num & 255
+        };
+      }
+
+      function getLuminance(hex) {
+        const { r, g, b } = hexToRgb(hex);
+        const [rs, gs, bs] = [r, g, b].map(v => {
+          v /= 255;
+          return v <= 0.03928 ? v / 12.92 : Math.pow((v + 0.055) / 1.055, 2.4);
+        });
+        return 0.2126 * rs + 0.7152 * gs + 0.0722 * bs;
+      }
+
+      let toastTimer = null;
+      function showToast(message) {
+        toastEl.textContent = message;
+        toastEl.classList.add('show');
+        clearTimeout(toastTimer);
+        toastTimer = setTimeout(() => {
+          toastEl.classList.remove('show');
+        }, 2000);
+      }
+
+      function autoResizeTextarea(el) {
+        el.style.height = 'auto';
+        el.style.height = Math.max(24, el.scrollHeight) + 'px';
+      }
+
+      /* ========================================================================
+         PERSISTENCE (localStorage)
+         ======================================================================== */
+      function saveState() {
+        try {
+          localStorage.setItem(STORAGE_KEY, JSON.stringify(state));
+        } catch (err) {
+          console.warn('Could not save to localStorage:', err);
+        }
+      }
+
+      function loadState() {
+        try {
+          const raw = localStorage.getItem(STORAGE_KEY);
+          if (raw) {
+            const parsed = JSON.parse(raw);
+            if (parsed && Array.isArray(parsed.tasks) && parsed.tasks.length > 0) {
+              state.title = typeof parsed.title === 'string' ? parsed.title : 'Tasks';
+              state.tasks = parsed.tasks.map(t => ({
+                id: t.id || generateId(),
+                text: typeof t.text === 'string' ? t.text : '',
+                completed: Boolean(t.completed),
+                indent: Math.max(0, Math.min(MAX_INDENT, Number(t.indent) || 0))
+              }));
+              state.settings = Object.assign({}, state.settings, parsed.settings || {});
+              return;
+            }
+          }
+        } catch (err) {
+          console.warn('Could not load state from localStorage:', err);
+        }
+
+        // Default initial tasks on first load only
+        state.title = 'Tasks';
+        state.tasks = [
+          { id: generateId(), text: 'Type a task and press Enter', completed: false, indent: 0 },
+          { id: generateId(), text: 'Press Tab to make this a subtask', completed: false, indent: 1 },
+          { id: generateId(), text: 'Click the tiny dot in the top-left corner to customize', completed: false, indent: 0 }
+        ];
+      }
+
+      /* ========================================================================
+         THEME & CUSTOMIZATION ENGINE
+         ======================================================================== */
+      function applyTheme() {
+        const preset = THEMES[state.settings.theme] || THEMES['ios-glass'];
+        const root = document.documentElement;
+
+        const bgBase = state.settings.bgBase || preset.bgBase;
+        const surfaceHex = state.settings.surfaceHex || preset.surfaceHex;
+        const accent = state.settings.accent || preset.accent;
+        const frost = preset.isGlass ? (state.settings.frostOpacity ?? preset.frostOpacity) : 100;
+
+        // Determine if surface is dark or light for high text readability
+        const surfaceLum = getLuminance(surfaceHex);
+        const bgLum = getLuminance(bgBase);
+        const isSurfaceDark = surfaceLum < 0.35;
+        const isBgDark = bgLum < 0.35;
+        const accentLum = getLuminance(accent);
+
+        document.body.classList.toggle('theme-solid-bw', state.settings.theme === 'solid-bw');
+
+        const sRgb = hexToRgb(surfaceHex);
+        const alpha = preset.isGlass ? (frost / 100).toFixed(2) : '1';
+        const surfaceBg = `rgba(${sRgb.r}, ${sRgb.g}, ${sRgb.b}, ${alpha})`;
+
+        // Specular borders & shadows tuned per theme type
+        let surfaceBorder, surfaceShadow, popoverBg, popoverBorder, popoverShadow;
+        if (state.settings.theme === 'solid-bw') {
+          surfaceBorder = 'rgba(255, 255, 255, 0.24)';
+          surfaceShadow = 'none';
+          popoverBg = '#000000';
+          popoverBorder = 'rgba(255, 255, 255, 0.32)';
+          popoverShadow = '0 16px 40px rgba(0, 0, 0, 0.85)';
+        } else if (preset.isGlass) {
+          if (isSurfaceDark) {
+            surfaceBorder = 'rgba(255, 255, 255, 0.14)';
+            surfaceShadow = '0 28px 64px -14px rgba(0, 0, 0, 0.55), inset 0 1px 0 rgba(255, 255, 255, 0.14)';
+            popoverBg = `rgba(${sRgb.r}, ${sRgb.g}, ${sRgb.b}, 0.90)`;
+            popoverBorder = 'rgba(255, 255, 255, 0.16)';
+            popoverShadow = '0 24px 50px -10px rgba(0, 0, 0, 0.65)';
+          } else {
+            surfaceBorder = 'rgba(255, 255, 255, 0.85)';
+            surfaceShadow = '0 24px 60px -12px rgba(15, 23, 42, 0.10), 0 4px 16px -4px rgba(15, 23, 42, 0.05), inset 0 1px 0 rgba(255, 255, 255, 0.92)';
+            popoverBg = `rgba(${sRgb.r}, ${sRgb.g}, ${sRgb.b}, 0.90)`;
+            popoverBorder = 'rgba(255, 255, 255, 0.9)';
+            popoverShadow = '0 20px 45px -10px rgba(15, 23, 42, 0.15), 0 0 0 1px rgba(15, 23, 42, 0.05)';
+          }
+        } else {
+          // Warm paper / non-glass custom
+          surfaceBorder = isSurfaceDark ? 'rgba(255, 255, 255, 0.14)' : 'rgba(28, 25, 23, 0.09)';
+          surfaceShadow = isSurfaceDark ? '0 20px 50px rgba(0,0,0,0.4)' : '0 18px 45px -16px rgba(28, 25, 23, 0.08)';
+          popoverBg = surfaceHex;
+          popoverBorder = surfaceBorder;
+          popoverShadow = '0 18px 40px -10px rgba(28, 25, 23, 0.14)';
+        }
+
+        root.style.setProperty('--bg-base', bgBase);
+        root.style.setProperty('--bg-gradient', preset.bgGradient);
+        root.style.setProperty('--surface-bg', surfaceBg);
+        root.style.setProperty('--surface-border', surfaceBorder);
+        root.style.setProperty('--surface-shadow', surfaceShadow);
+        root.style.setProperty('--surface-blur', preset.isGlass ? `${preset.blurPx}px` : '0px');
+        root.style.setProperty('--card-radius', preset.cardRadius);
+
+        root.style.setProperty('--popover-bg', popoverBg);
+        root.style.setProperty('--popover-border', popoverBorder);
+        root.style.setProperty('--popover-shadow', popoverShadow);
+
+        root.style.setProperty('--accent', accent);
+        root.style.setProperty('--accent-fg', accentLum > 0.52 ? '#000000' : '#ffffff');
+
+        // Text & UI chrome contrast
+        if (isSurfaceDark) {
+          root.style.setProperty('--text-primary', '#ffffff');
+          root.style.setProperty('--text-secondary', 'rgba(255, 255, 255, 0.68)');
+          root.style.setProperty('--text-muted', 'rgba(255, 255, 255, 0.42)');
+          root.style.setProperty('--divider', 'rgba(255, 255, 255, 0.12)');
+          root.style.setProperty('--indent-guide', 'rgba(255, 255, 255, 0.18)');
+          root.style.setProperty('--checkbox-border', 'rgba(255, 255, 255, 0.38)');
+          root.style.setProperty('--hover-bg', 'rgba(255, 255, 255, 0.07)');
+        } else {
+          root.style.setProperty('--text-primary', '#0f172a');
+          root.style.setProperty('--text-secondary', '#475569');
+          root.style.setProperty('--text-muted', '#94a3b8');
+          root.style.setProperty('--divider', 'rgba(15, 23, 42, 0.08)');
+          root.style.setProperty('--indent-guide', 'rgba(15, 23, 42, 0.13)');
+          root.style.setProperty('--checkbox-border', 'rgba(15, 23, 42, 0.28)');
+          root.style.setProperty('--hover-bg', 'rgba(15, 23, 42, 0.04)');
+        }
+
+        // Top-left dot contrast against viewport background
+        root.style.setProperty('--dot-color', isBgDark ? 'rgba(255, 255, 255, 0.35)' : 'rgba(15, 23, 42, 0.32)');
+        root.style.setProperty('--dot-hover', isBgDark ? 'rgba(255, 255, 255, 0.95)' : 'rgba(15, 23, 42, 0.90)');
+
+        // Focus mode class
+        taskListEl.classList.toggle('focus-mode', Boolean(state.settings.focusMode));
+
+        // Sync customization UI controls
+        syncCustomizerUI(preset, bgBase, surfaceHex, accent, frost);
+      }
+
+      function syncCustomizerUI(preset, bgBase, surfaceHex, accent, frost) {
+        // Highlight active preset button
+        document.querySelectorAll('.theme-preset-btn').forEach(btn => {
+          const active = btn.dataset.theme === state.settings.theme;
+          btn.style.borderColor = active ? 'var(--accent)' : 'var(--divider)';
+          btn.style.background = active ? 'var(--hover-bg)' : 'transparent';
+        });
+
+        accentPicker.value = accent;
+        accentHexLabel.textContent = accent.toUpperCase();
+
+        bgPicker.value = bgBase;
+        bgHexLabel.textContent = bgBase.toUpperCase();
+
+        surfacePicker.value = surfaceHex;
+        surfaceHexLabel.textContent = surfaceHex.toUpperCase();
+
+        frostControlEl.style.display = preset.isGlass ? 'block' : 'none';
+        frostSlider.value = frost;
+        frostValueLabel.textContent = `${frost}%`;
+
+        // Active swatch rings
+        accentSwatchesEl.querySelectorAll('.swatch-btn').forEach(btn => {
+          btn.classList.toggle('active', btn.dataset.color.toLowerCase() === accent.toLowerCase());
+        });
+        bgSwatchesEl.querySelectorAll('.swatch-btn').forEach(btn => {
+          btn.classList.toggle('active', btn.dataset.color.toLowerCase() === bgBase.toLowerCase());
+        });
+
+        // Toggles
+        toggleFocusBtn.classList.toggle('on', Boolean(state.settings.focusMode));
+        toggleFocusBtn.setAttribute('aria-checked', String(Boolean(state.settings.focusMode)));
+
+        toggleSoundsBtn.classList.toggle('on', Boolean(state.settings.sounds));
+        toggleSoundsBtn.setAttribute('aria-checked', String(Boolean(state.settings.sounds)));
+      }
+
+      /* ========================================================================
+         TASK RENDERING & COUNTER
+         ======================================================================== */
+      function updateCounter() {
+        const total = state.tasks.filter(t => t.text.trim().length > 0).length;
+        const completed = state.tasks.filter(t => t.text.trim().length > 0 && t.completed).length;
+        taskCounterEl.textContent = `${completed} / ${total}`;
+        const pct = total === 0 ? 0 : Math.round((completed / total) * 100);
+        progressFillEl.style.width = `${pct}%`;
+      }
+
+      function focusTask(taskId, cursorPos = 'end') {
+        requestAnimationFrame(() => {
+          const input = taskListEl.querySelector(`textarea[data-id="${taskId}"]`);
+          if (!input) return;
+          input.focus();
+          const len = input.value.length;
+          const pos = cursorPos === 'end' ? len : Math.max(0, Math.min(len, cursorPos));
+          input.setSelectionRange(pos, pos);
+          const row = input.closest('.task-row');
+          if (row) {
+            row.scrollIntoView({ block: 'nearest', behavior: 'smooth' });
+          }
+        });
+      }
+
+      function renderTasks() {
+        taskListEl.innerHTML = '';
+
+        state.tasks.forEach((task, index) => {
+          const row = document.createElement('div');
+          row.className = `task-row${task.completed ? ' completed' : ''}${focusedTaskId === task.id ? ' is-focused' : ''}`;
+          row.dataset.id = task.id;
+          row.setAttribute('role', 'listitem');
+          row.style.paddingLeft = `${10 + task.indent * INDENT_STEP_PX}px`;
+
+          // Subtle vertical indent guide lines for each nesting level
+          for (let lvl = 1; lvl <= task.indent; lvl++) {
+            const guide = document.createElement('span');
+            guide.className = 'indent-guide';
+            guide.style.left = `${18 + (lvl - 1) * INDENT_STEP_PX}px`;
+            row.appendChild(guide);
+          }
+
+          // Custom Checkbox
+          const checkbox = document.createElement('button');
+          checkbox.type = 'button';
+          checkbox.className = `task-checkbox${task.completed ? ' checked' : ''}`;
+          checkbox.setAttribute('aria-label', task.completed ? 'Mark incomplete' : 'Mark complete');
+          checkbox.innerHTML = `<svg viewBox="0 0 14 14"><polyline points="2.5 7.5 5.8 10.6 11.5 3.6"></polyline></svg>`;
+          checkbox.addEventListener('click', () => toggleTaskComplete(task.id));
+          row.appendChild(checkbox);
+
+          // Seamless auto-wrapping textarea
+          const textarea = document.createElement('textarea');
+          textarea.className = 'task-input';
+          textarea.rows = 1;
+          textarea.dataset.id = task.id;
+          textarea.value = task.text;
+          textarea.placeholder = index === 0 && state.tasks.length === 1 ? 'Write a task...' : '';
+          textarea.setAttribute('aria-label', 'Task text');
+
+          textarea.addEventListener('input', (e) => {
+            task.text = e.target.value;
+            autoResizeTextarea(textarea);
+            updateCounter();
+            saveState();
+          });
+
+          textarea.addEventListener('focus', () => {
+            focusedTaskId = task.id;
+            taskListEl.classList.add('has-focus');
+            taskListEl.querySelectorAll('.task-row').forEach(r => {
+              r.classList.toggle('is-focused', r.dataset.id === task.id);
+            });
+          });
+
+          textarea.addEventListener('blur', () => {
+            setTimeout(() => {
+              if (!taskListEl.contains(document.activeElement)) {
+                focusedTaskId = null;
+                taskListEl.classList.remove('has-focus');
+                taskListEl.querySelectorAll('.task-row.is-focused').forEach(r => r.classList.remove('is-focused'));
+              }
+            }, 10);
+          });
+
+          textarea.addEventListener('keydown', (e) => handleTaskKeydown(e, task, index, textarea));
+          row.appendChild(textarea);
+
+          // Subtle hover-only delete button
+          const delBtn = document.createElement('button');
+          delBtn.type = 'button';
+          delBtn.className = 'delete-btn';
+          delBtn.setAttribute('aria-label', 'Delete task');
+          delBtn.innerHTML = `<svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"><line x1="18" y1="6" x2="6" y2="18"></line><line x1="6" y1="6" x2="18" y2="18"></line></svg>`;
+          delBtn.addEventListener('click', () => deleteTaskById(task.id));
+          row.appendChild(delBtn);
+
+          taskListEl.appendChild(row);
+          autoResizeTextarea(textarea);
+        });
+
+        updateCounter();
+      }
+
+      /* ========================================================================
+         CORE KEYBOARD MECHANICS
+         ======================================================================== */
+      function handleTaskKeydown(e, task, index, textarea) {
+        // 1. Ctrl+Enter or Cmd+Enter: Toggle completion
+        if (e.key === 'Enter' && (e.ctrlKey || e.metaKey)) {
+          e.preventDefault();
+          toggleTaskComplete(task.id);
+          return;
+        }
+
+        // 2. Enter: Create new task below at same indentation level
+        if (e.key === 'Enter' && !e.shiftKey) {
+          e.preventDefault();
+          const selStart = textarea.selectionStart;
+          const selEnd = textarea.selectionEnd;
+
+          // If cursor is in the middle of text, split cleanly; if at end, create empty task
+          const beforeText = task.text.slice(0, selStart);
+          const afterText = task.text.slice(selEnd);
+          task.text = beforeText;
+
+          const newTask = {
+            id: generateId(),
+            text: afterText,
+            completed: false,
+            indent: task.indent
+          };
+          state.tasks.splice(index + 1, 0, newTask);
+          playSound('add');
+          saveState();
+          renderTasks();
+          focusTask(newTask.id, 0);
+          return;
+        }
+
+        // 3. Tab / Shift+Tab: Indent / Outdent subtask
+        if (e.key === 'Tab') {
+          e.preventDefault();
+          if (e.shiftKey) {
+            // Outdent
+            if (task.indent > 0) {
+              task.indent -= 1;
+              saveState();
+              renderTasks();
+              focusTask(task.id, textarea.selectionStart);
+            }
+          } else {
+            // Indent: can only nest under the task above (up to MAX_INDENT and prev.indent + 1)
+            if (index > 0) {
+              const prevTask = state.tasks[index - 1];
+              const maxAllowed = Math.min(MAX_INDENT, prevTask.indent + 1);
+              if (task.indent < maxAllowed) {
+                task.indent += 1;
+                saveState();
+                renderTasks();
+                focusTask(task.id, textarea.selectionStart);
+              }
+            }
+          }
+          return;
+        }
+
+        // 4. Backspace: Delete empty task & move to end of upper task, OR merge at position 0
+        if (e.key === 'Backspace') {
+          const isAtStart = textarea.selectionStart === 0 && textarea.selectionEnd === 0;
+
+          if (task.text.length === 0) {
+            // Only delete if there is more than 1 task remaining
+            if (state.tasks.length > 1) {
+              e.preventDefault();
+              state.tasks.splice(index, 1);
+              const targetIndex = Math.max(0, index - 1);
+              const targetTask = state.tasks[targetIndex];
+              saveState();
+              renderTasks();
+              focusTask(targetTask.id, 'end');
+            }
+            return;
+          }
+
+          if (isAtStart && index > 0) {
+            // Merge current task text onto the end of the task above
+            e.preventDefault();
+            const prevTask = state.tasks[index - 1];
+            const joinPos = prevTask.text.length;
+            prevTask.text += task.text;
+            state.tasks.splice(index, 1);
+            saveState();
+            renderTasks();
+            focusTask(prevTask.id, joinPos);
+            return;
+          }
+        }
+
+        // 5. ArrowUp / ArrowDown: Navigate smoothly between tasks
+        if (e.key === 'ArrowUp' && index > 0) {
+          const valBeforeCursor = textarea.value.slice(0, textarea.selectionStart);
+          if (!valBeforeCursor.includes('\n')) {
+            e.preventDefault();
+            const prevTask = state.tasks[index - 1];
+            focusTask(prevTask.id, 'end');
+          }
+          return;
+        }
+
+        if (e.key === 'ArrowDown' && index < state.tasks.length - 1) {
+          const valAfterCursor = textarea.value.slice(textarea.selectionEnd);
+          if (!valAfterCursor.includes('\n')) {
+            e.preventDefault();
+            const nextTask = state.tasks[index + 1];
+            focusTask(nextTask.id, 'end');
+          }
+          return;
+        }
+      }
+
+      function toggleTaskComplete(taskId) {
+        const task = state.tasks.find(t => t.id === taskId);
+        if (!task) return;
+        task.completed = !task.completed;
+        playSound(task.completed ? 'check' : 'uncheck');
+        saveState();
+        renderTasks();
+      }
+
+      function deleteTaskById(taskId) {
+        const idx = state.tasks.findIndex(t => t.id === taskId);
+        if (idx === -1) return;
+        if (state.tasks.length === 1) {
+          state.tasks[0].text = '';
+          state.tasks[0].completed = false;
+          state.tasks[0].indent = 0;
+          saveState();
+          renderTasks();
+          focusTask(state.tasks[0].id, 0);
+          return;
+        }
+        state.tasks.splice(idx, 1);
+        const target = state.tasks[Math.max(0, idx - 1)];
+        saveState();
+        renderTasks();
+        focusTask(target.id, 'end');
+      }
+
+      /* ========================================================================
+         DOT MENU & PANEL NAVIGATION
+         ======================================================================== */
+      function setActivePanel(panelName) {
+        activePanel = panelName;
+        dotMenu.classList.toggle('hidden', panelName !== 'menu');
+        customizePanel.classList.toggle('hidden', panelName !== 'customize');
+        shortcutsPanel.classList.toggle('hidden', panelName !== 'shortcuts');
+        dotTrigger.classList.toggle('active', panelName !== null);
+      }
+
+      dotTrigger.addEventListener('click', (e) => {
+        e.stopPropagation();
+        setActivePanel(activePanel === 'menu' ? null : 'menu');
+      });
+
+      document.getElementById('close-customize').addEventListener('click', () => setActivePanel(null));
+      document.getElementById('close-shortcuts').addEventListener('click', () => setActivePanel(null));
+
+      // Menu item actions
+      dotMenu.addEventListener('click', (e) => {
+        const btn = e.target.closest('[data-menu-action]');
+        if (!btn) return;
+        const action = btn.dataset.menuAction;
+
+        if (action === 'tasks') {
+          setActivePanel(null);
+        } else if (action === 'customize') {
+          setActivePanel('customize');
+        } else if (action === 'shortcuts') {
+          setActivePanel('shortcuts');
+        } else if (action === 'clear-completed') {
+          const beforeCount = state.tasks.length;
+          state.tasks = state.tasks.filter(t => !t.completed);
+          if (state.tasks.length === 0) {
+            state.tasks.push({ id: generateId(), text: '', completed: false, indent: 0 });
+          }
+          const removed = beforeCount - state.tasks.length;
+          saveState();
+          renderTasks();
+          setActivePanel(null);
+          showToast(removed > 0 ? `Cleared ${removed} completed task${removed > 1 ? 's' : ''}` : 'No completed tasks');
+        } else if (action === 'copy-markdown') {
+          copyAsMarkdown();
+          setActivePanel(null);
+        }
+      });
+
+      function copyAsMarkdown() {
+        const lines = [`# ${state.title || 'Tasks'}`, ''];
+        state.tasks.forEach(t => {
+          if (!t.text.trim()) return;
+          const indentStr = '  '.repeat(t.indent);
+          const box = t.completed ? '[x]' : '[ ]';
+          lines.push(`${indentStr}- ${box} ${t.text}`);
+        });
+        const md = lines.join('\n');
+
+        // Use execCommand('copy') for reliable iframe clipboard support
+        const temp = document.createElement('textarea');
+        temp.value = md;
+        temp.style.position = 'fixed';
+        temp.style.opacity = '0';
+        document.body.appendChild(temp);
+        temp.select();
+        try {
+          document.execCommand('copy');
+          showToast('Copied as Markdown');
+        } catch (err) {
+          showToast('Could not copy to clipboard');
+        }
+        document.body.removeChild(temp);
+      }
+
+      // Close menus on outside click or Escape
+      document.addEventListener('click', (e) => {
+        if (!activePanel) return;
+        const insideMenu = dotMenu.contains(e.target);
+        const insideCustomize = customizePanel.contains(e.target);
+        const insideShortcuts = shortcutsPanel.contains(e.target);
+        const insideTrigger = dotTrigger.contains(e.target);
+        if (!insideMenu && !insideCustomize && !insideShortcuts && !insideTrigger) {
+          setActivePanel(null);
+        }
+      });
+
+      document.addEventListener('keydown', (e) => {
+        if (e.key === 'Escape' && activePanel) {
+          setActivePanel(null);
+        }
+        if ((e.metaKey || e.ctrlKey) && e.key === '/') {
+          e.preventDefault();
+          setActivePanel(activePanel === 'shortcuts' ? null : 'shortcuts');
+        }
+      });
+
+      /* ========================================================================
+         CUSTOMIZATION CONTROLS INITIALIZATION
+         ======================================================================== */
+      function buildSwatches() {
+        ACCENT_SWATCHES.forEach(color => {
+          const btn = document.createElement('button');
+          btn.type = 'button';
+          btn.className = 'swatch-btn';
+          btn.dataset.color = color;
+          btn.style.backgroundColor = color;
+          btn.title = color;
+          btn.addEventListener('click', () => {
+            state.settings.accent = color;
+            applyTheme();
+            saveState();
+          });
+          accentSwatchesEl.appendChild(btn);
+        });
+
+        BG_SWATCHES.forEach(color => {
+          const btn = document.createElement('button');
+          btn.type = 'button';
+          btn.className = 'swatch-btn';
+          btn.dataset.color = color;
+          btn.style.backgroundColor = color;
+          btn.title = color;
+          btn.addEventListener('click', () => {
+            state.settings.bgBase = color;
+            applyTheme();
+            saveState();
+          });
+          bgSwatchesEl.appendChild(btn);
+        });
+      }
+
+      // Theme preset buttons
+      document.querySelectorAll('.theme-preset-btn').forEach(btn => {
+        btn.addEventListener('click', () => {
+          const themeId = btn.dataset.theme;
+          const preset = THEMES[themeId];
+          if (!preset) return;
+          state.settings.theme = themeId;
+          state.settings.accent = null;
+          state.settings.bgBase = null;
+          state.settings.surfaceHex = null;
+          state.settings.frostOpacity = preset.frostOpacity;
+          applyTheme();
+          saveState();
+        });
+      });
+
+      // Native color pickers
+      accentPicker.addEventListener('input', (e) => {
+        state.settings.accent = e.target.value;
+        applyTheme();
+        saveState();
+      });
+
+      bgPicker.addEventListener('input', (e) => {
+        state.settings.bgBase = e.target.value;
+        applyTheme();
+        saveState();
+      });
+
+      surfacePicker.addEventListener('input', (e) => {
+        state.settings.surfaceHex = e.target.value;
+        applyTheme();
+        saveState();
+      });
+
+      // Frost opacity slider
+      frostSlider.addEventListener('input', (e) => {
+        state.settings.frostOpacity = Number(e.target.value);
+        applyTheme();
+        saveState();
+      });
+
+      // Focus Mode & Sounds toggles
+      toggleFocusBtn.addEventListener('click', () => {
+        state.settings.focusMode = !state.settings.focusMode;
+        applyTheme();
+        saveState();
+      });
+
+      toggleSoundsBtn.addEventListener('click', () => {
+        state.settings.sounds = !state.settings.sounds;
+        if (state.settings.sounds) playSound('add');
+        applyTheme();
+        saveState();
+      });
+
+      // Reset to Theme Default
+      resetThemeBtn.addEventListener('click', () => {
+        const preset = THEMES[state.settings.theme] || THEMES['ios-glass'];
+        state.settings.accent = null;
+        state.settings.bgBase = null;
+        state.settings.surfaceHex = null;
+        state.settings.frostOpacity = preset.frostOpacity;
+        applyTheme();
+        saveState();
+        showToast(`Reset to ${preset.name} defaults`);
+      });
+
+      // Title editing
+      listTitleEl.addEventListener('input', (e) => {
+        state.title = e.target.value;
+        saveState();
+      });
+      listTitleEl.addEventListener('keydown', (e) => {
+        if (e.key === 'Enter') {
+          e.preventDefault();
+          if (state.tasks.length > 0) {
+            focusTask(state.tasks[0].id, 'end');
+          }
+        }
+      });
+
+      // Clicking empty space below tasks focuses the last task (or creates one if last has text)
+      bottomClickZone.addEventListener('click', () => {
+        const last = state.tasks[state.tasks.length - 1];
+        if (last && last.text.trim().length > 0) {
+          const newTask = { id: generateId(), text: '', completed: false, indent: 0 };
+          state.tasks.push(newTask);
+          playSound('add');
+          saveState();
+          renderTasks();
+          focusTask(newTask.id, 0);
+        } else if (last) {
+          focusTask(last.id, 'end');
+        }
+      });
+
+      // Resize textareas cleanly on window resize
+      window.addEventListener('resize', () => {
+        taskListEl.querySelectorAll('.task-input').forEach(autoResizeTextarea);
+      });
+
+      /* ========================================================================
+         BOOTSTRAP
+         ======================================================================== */
+      buildSwatches();
+      loadState();
+      listTitleEl.value = state.title;
+      applyTheme();
+      renderTasks();
+    })();
+  </script>
+</body>
+</html>
